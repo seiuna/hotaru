@@ -18,6 +18,7 @@ import type {
 import type { ManagedConnection } from '../../runtime/registry.js';
 import type { ConnectionRegistry } from '../../runtime/contracts.js';
 import type { DedupeStore } from '../../runtime/dedupe.js';
+import type { PluginHost } from '../../plugins/registry.js';
 
 export interface RoutingDeps {
   ctx: AppContext;
@@ -27,6 +28,8 @@ export interface RoutingDeps {
   filters: FilterService;
   dedupe: DedupeStore;
   audit: AuditService;
+  /** Functionally declared packets from `plugins/index.ts`. */
+  plugins?: PluginHost;
 }
 
 type Send = (frame: unknown) => void;
@@ -111,7 +114,46 @@ export async function handleMessageFrame(
     replyTo: frame.replyTo ?? null,
   };
 
+  const plugin = deps.plugins?.get(frame.type);
+  if (plugin) {
+    if (plugin.status === 'DISABLED' || !plugin.types.includes('P2P')) {
+      fail(send, messageId, 'TYPE_DENIED');
+      return;
+    }
+    if (plugin.permission && !connection.scopes.includes(plugin.permission.scope)) {
+      send(
+        errorFrame(
+          'SCOPE_DENIED',
+          plugin.permission.message ?? `Missing permission: ${plugin.permission.scope}`,
+          messageId,
+        ),
+      );
+      return;
+    }
+  }
+
   send(ackFrame(messageId, 'accepted'));
+
+  if (plugin) {
+    try {
+      const handled = await plugin.handler({
+        source: 'P2P',
+        ctx,
+        app: deps.plugins!,
+        connection,
+        frame,
+        message,
+        payload: message.payload,
+        send,
+        ack: (status, extra = {}) => send(ackFrame(messageId, status, extra)),
+        fail: (reason) => fail(send, messageId, reason),
+      });
+      if (handled !== false) return;
+    } catch {
+      send(errorFrame('INVALID_ENVELOPE', 'Plugin handler failed', messageId));
+      return;
+    }
+  }
 
   switch (frame.route.mode) {
     case 'DIRECT':

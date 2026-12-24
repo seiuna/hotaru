@@ -7,6 +7,7 @@ import { registerHealthRoutes } from './modules/health/routes.js';
 import { registerPresenceRoutes } from './modules/presence/routes.js';
 import { registerProfileRoutes } from './modules/profiles/routes.js';
 import type { Runtime } from './runtime/index.js';
+import { registerPlugins } from './plugins/index.js';
 import { attachWebSocket, type WebSocketHandle } from './ws/attach.js';
 
 declare module 'fastify' {
@@ -62,6 +63,7 @@ export async function buildApp(ctx: AppContext, runtime: Runtime): Promise<Built
     }),
   );
 
+  const plugins = registerPlugins(ctx);
   const ws = attachWebSocket(app, {
     ctx,
     registry: runtime.registry,
@@ -71,6 +73,7 @@ export async function buildApp(ctx: AppContext, runtime: Runtime): Promise<Built
     groups: runtime.groups,
     filters: runtime.filters,
     audit: runtime.audit,
+    plugins,
   });
 
   await registerHealthRoutes(app, ctx, {

@@ -323,6 +323,32 @@ Fabric mod ──WSS /v1/connect (Bearer JWT)──► irc-server ──► Redi
   `tester`. `PUT /v1/me/profile` changes your nickname, `PUT /v1/admin/users/:uuid/profile` changes
   nickname and manual tags. Tags are display-only and never grant permissions.
 
+### Packet plugins
+
+IRC extensions live in `apps/irc-server/src/plugins/<name>/index.ts`; every plugin is imported once in
+`apps/irc-server/src/plugins/index.ts`. A plugin receives the functional `App` API:
+
+```ts
+import { ENABLED, P2P, Server, type App } from '../api.js';
+
+export default function register(App: App): void {
+  App.applyPacket((packet) => {
+    packet.withPermission('hotaru:ircserver', 'Authentication required');
+    packet.withName('system.ping');
+    packet.withType(P2P, Server);
+    packet.status(ENABLED);
+    packet.handle(({ ack }) => ack('delivered'));
+  });
+}
+```
+
+A declared packet is matched by the `MESSAGE.type` field before the normal router. `withPermission`
+checks the connection token scope; `withType(P2P)` is required for client messages (`Server` is
+reserved for server-side triggers); `DISABLED` answers `TYPE_DENIED`; `BETA` is active and marked for
+diagnostics. A handler can return `false` to fall through to the normal router, or call `context.send`,
+`context.ack` and `context.fail`. Handlers must not trust tags or sender fields from the payload.
+The built-in `system.ping` example is declared in `plugins/ping/index.ts`.
+
 ```bash
 pnpm --filter @hotaru/irc-server dev          # :3001 (needs mongo + redis + auth-server for tokens)
 pnpm --filter @hotaru/irc-server test         # 113 unit tests

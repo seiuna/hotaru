@@ -10,6 +10,7 @@ import type {
 import type { DedupeStore } from '../../runtime/dedupe.js';
 import type { ConnectionRegistry } from '../../runtime/contracts.js';
 import type { ManagedConnection } from '../../runtime/registry.js';
+import { ENABLED, P2P, Server, createPluginHost } from '../../plugins/index.js';
 import { handleMessageFrame } from './index.js';
 
 const USER_UUID = '4c1099df-e202-4e64-9ea2-9039be420143';
@@ -255,6 +256,77 @@ describe('handleMessageFrame', () => {
       (frame) => frames.push(frame as { payload: { status: string; reason: string } }),
     );
     expect(frames[1]?.payload).toEqual({ status: 'failed', reason: 'BROADCAST_DENIED' });
+  });
+
+  it('invokes a functionally declared plugin packet and does not fall through', async () => {
+    const plugins = createPluginHost(ctx());
+    let called = 0;
+    plugins.applyPacket((packet) => {
+      packet.withPermission('hotaru:ircserver', 'permission denied by plugin');
+      packet.withName('system.ping');
+      packet.withType(P2P, Server);
+      packet.status(ENABLED);
+      packet.handle(({ ack }) => {
+        called += 1;
+        ack('delivered');
+      });
+    });
+    const frames: Array<{ payload: { status: string; recipients?: number } }> = [];
+    const deps = baseDeps({ plugins });
+    await handleMessageFrame(deps, connection(), message({ type: 'system.ping' }), (frame) =>
+      frames.push(frame as { payload: { status: string } }),
+    );
+    expect(called).toBe(1);
+    expect(frames.map((frame) => frame.payload.status)).toEqual(['accepted', 'delivered']);
+    expect(deps.dispatcher.deliverToConnections).not.toHaveBeenCalled();
+  });
+
+  it('denies a plugin packet when the permission is missing', async () => {
+    const plugins = createPluginHost(ctx());
+    let called = 0;
+    plugins.applyPacket((packet) => {
+      packet.withPermission('admin:users', 'admin only');
+      packet.withName('system.admin_ping');
+      packet.withType(P2P, Server);
+      packet.handle(() => {
+        called += 1;
+      });
+    });
+    const frames: Array<{ op: string; payload: { code?: string; message?: string } }> = [];
+    await handleMessageFrame(
+      baseDeps({ plugins }),
+      connection(),
+      message({ type: 'system.admin_ping' }),
+      (frame) => frames.push(frame as { op: string; payload: { code?: string; message?: string } }),
+    );
+    expect(called).toBe(0);
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.op).toBe('ERROR');
+    expect(frames[0]?.payload.code).toBe('SCOPE_DENIED');
+    expect(frames[0]?.payload.message).toBe('admin only');
+  });
+
+  it('allows a plugin handler to fall through to the normal router', async () => {
+    const plugins = createPluginHost(ctx());
+    let called = 0;
+    plugins.applyPacket((packet) => {
+      packet.withName('system.passthrough');
+      packet.withType(P2P);
+      packet.handle(() => {
+        called += 1;
+        return false;
+      });
+    });
+    const frames: Array<{ payload: { status: string; reason?: string } }> = [];
+    await handleMessageFrame(
+      baseDeps({ plugins }),
+      connection(),
+      message({ type: 'system.passthrough' }),
+      (frame) => frames.push(frame as { payload: { status: string; reason?: string } }),
+    );
+    expect(called).toBe(1);
+    expect(frames.map((frame) => frame.payload.status)).toEqual(['accepted', 'failed']);
+    expect(frames[1]?.payload.reason).toBe('TARGET_OFFLINE');
   });
 
   it('delivers an expired message as MESSAGE_EXPIRED', async () => {
