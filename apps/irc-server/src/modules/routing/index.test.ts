@@ -10,7 +10,7 @@ import type {
 import type { DedupeStore } from '../../runtime/dedupe.js';
 import type { ConnectionRegistry } from '../../runtime/contracts.js';
 import type { ManagedConnection } from '../../runtime/registry.js';
-import { ENABLED, P2P, Server, createPluginHost } from '../../plugins/index.js';
+import { ENABLED, P2P, Server, createPluginHost, registerPlugins } from '../../plugins/index.js';
 import { handleMessageFrame } from './index.js';
 
 const USER_UUID = '4c1099df-e202-4e64-9ea2-9039be420143';
@@ -327,6 +327,30 @@ describe('handleMessageFrame', () => {
     expect(called).toBe(1);
     expect(frames.map((frame) => frame.payload.status)).toEqual(['accepted', 'failed']);
     expect(frames[1]?.payload.reason).toBe('TARGET_OFFLINE');
+  });
+
+  it('validates the example plugin payload', async () => {
+    const deps = baseDeps();
+    deps.plugins = registerPlugins(deps.ctx);
+    const frames: Array<{ payload: { status: string; reason?: string; recipients?: number } }> = [];
+    await handleMessageFrame(
+      deps,
+      connection(),
+      message({ type: 'plugin.example', payload: { text: 'hello' } }),
+      (frame) => frames.push(frame as { payload: { status: string; reason?: string; recipients?: number } }),
+    );
+    expect(frames.map((frame) => frame.payload.status)).toEqual(['accepted', 'delivered']);
+    expect(frames[1]?.payload.recipients).toBe(1);
+
+    const invalidFrames: Array<{ payload: { status: string; reason?: string } }> = [];
+    await handleMessageFrame(
+      deps,
+      connection(),
+      message({ id: 'msg-2', type: 'plugin.example', payload: { text: '' } }),
+      (frame) => invalidFrames.push(frame as { payload: { status: string; reason?: string } }),
+    );
+    expect(invalidFrames.map((frame) => frame.payload.status)).toEqual(['accepted', 'failed']);
+    expect(invalidFrames[1]?.payload.reason).toBe('INVALID_ENVELOPE');
   });
 
   it('delivers an expired message as MESSAGE_EXPIRED', async () => {

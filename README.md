@@ -347,7 +347,8 @@ checks the connection token scope; `withType(P2P)` is required for client messag
 reserved for server-side triggers); `DISABLED` answers `TYPE_DENIED`; `BETA` is active and marked for
 diagnostics. A handler can return `false` to fall through to the normal router, or call `context.send`,
 `context.ack` and `context.fail`. Handlers must not trust tags or sender fields from the payload.
-The built-in `system.ping` example is declared in `plugins/ping/index.ts`.
+The built-in `system.ping` example is declared in `plugins/ping/index.ts`; the payload-validating
+`plugin.example` template is in `plugins/example/index.ts`.
 
 ```bash
 pnpm --filter @hotaru/irc-server dev          # :3001 (needs mongo + redis + auth-server for tokens)

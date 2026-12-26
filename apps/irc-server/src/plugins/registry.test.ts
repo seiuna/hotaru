@@ -48,9 +48,12 @@ describe('functional plugin declarations', () => {
     ).toThrow(/invalid packet name/);
   });
 
-  it('registers the built-in ping plugin through the unified index', () => {
+  it('registers the built-in plugins through the unified index', () => {
     const host = registerPlugins(ctx);
     expect(host.get('system.ping')?.types).toEqual([P2P, Server]);
     expect(host.get('system.ping')?.status).toBe('ENABLED');
+    expect(host.get('plugin.example')?.types).toEqual([P2P, Server]);
+    expect(host.get('plugin.example')?.permission?.scope).toBe('hotaru:ircserver');
+    expect(host.get('plugin.example')?.status).toBe('ENABLED');
   });
 });
